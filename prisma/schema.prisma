@@ -1,0 +1,235 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Enumeraciones
+enum UserRole {
+  OWNER        // Dueño de barbería(s)
+  BARBER       // Barbero
+  CLIENT       // Cliente
+  ADMIN        // Admin del sistema
+}
+
+enum SubscriptionPlan {
+  BASIC        // ~$20-30/mes - Barberos independientes
+  PROFESSIONAL // ~$50-70/mes - Barbería con varios barberos
+  MULTI        // ~$100+/mes - Múltiples locales
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum PaymentMethod {
+  CASH
+  TIGO_MONEY
+  PERSONAL_PAY
+  CREDIT_CARD
+  DEBIT_CARD
+  TRANSFER
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  REFUNDED
+}
+
+// Modelos principales
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  phone         String?  // Para WhatsApp
+  password      String
+  name          String
+  role          UserRole @default(CLIENT)
+  avatar        String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  // Relaciones
+  ownedShops    BarberShop[]       @relation("OwnedShops")
+  employedShops BarberShopEmployee[]
+  appointments  Appointment[]
+  clientProfiles ClientProfile[]  @relation("ClientProfileUser")
+  favoriteClients ClientProfile[]  @relation("FavoriteBarber")
+  
+  @@map("users")
+}
+
+model BarberShop {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  description     String?
+  address         String
+  city            String   // Asunción, CDE, Encarnación, etc.
+  phone           String
+  whatsapp        String?
+  logo            String?
+  coverImage      String?
+  openingTime     String   @default("09:00")
+  closingTime     String   @default("19:00")
+  workingDays     String   @default("1,2,3,4,5,6") // 0=Domingo, 1=Lunes...
+  isActive        Boolean  @default(true)
+  subscriptionPlan SubscriptionPlan @default(BASIC)
+  subscriptionEnd DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relaciones
+  ownerId         String
+  owner           User     @relation("OwnedShops", fields: [ownerId], references: [id])
+  employees       BarberShopEmployee[]
+  services        Service[]
+  products        Product[]
+  appointments    Appointment[]
+  clients         ClientProfile[]
+  
+  @@map("barber_shops")
+}
+
+model BarberShopEmployee {
+  id        String   @id @default(cuid())
+  shopId    String
+  userId    String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  
+  shop      BarberShop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id])
+  
+  @@unique([shopId, userId])
+  @@map("barber_shop_employees")
+}
+
+model Service {
+  id          String   @id @default(cuid())
+  shopId      String
+  name        String
+  description String?
+  price       Float
+  duration    Int      // En minutos
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  
+  shop        BarberShop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+  
+  @@map("services")
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  shopId      String
+  name        String
+  description String?
+  price       Float
+  cost        Float    // Precio de costo
+  stock       Int      @default(0)
+  minStock    Int      @default(5)
+  category    String?  // Ceras, Shampoos, Aceites, etc.
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  shop        BarberShop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  sales       SaleItem[]
+  
+  @@map("products")
+}
+
+model ClientProfile {
+  id          String   @id @default(cuid())
+  shopId      String
+  userId      String?
+  name        String
+  phone       String
+  email       String?
+  notes       String?  // Preferencias, alergias, etc.
+  favoriteBarberId String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  shop        BarberShop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  user        User?      @relation("ClientProfileUser", fields: [userId], references: [id])
+  appointments Appointment[]
+  favoriteBarber User?   @relation("FavoriteBarber", fields: [favoriteBarberId], references: [id])
+  
+  @@unique([shopId, phone])
+  @@map("client_profiles")
+}
+
+model Appointment {
+  id          String           @id @default(cuid())
+  shopId      String
+  clientId    String
+  barberId    String
+  serviceId   String
+  date        DateTime
+  status      AppointmentStatus @default(PENDING)
+  notes       String?
+  paymentMethod PaymentMethod?
+  paymentStatus PaymentStatus   @default(PENDING)
+  totalAmount Float?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  
+  shop        BarberShop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  client      ClientProfile    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  barber      User             @relation(fields: [barberId], references: [id])
+  service     Service          @relation(fields: [serviceId], references: [id])
+  
+  @@map("appointments")
+}
+
+model Sale {
+  id            String       @id @default(cuid())
+  shopId        String
+  clientId      String?
+  barberId      String?
+  total         Float
+  paymentMethod PaymentMethod @default(CASH)
+  notes         String?
+  createdAt     DateTime     @default(now())
+  
+  items         SaleItem[]
+  
+  @@map("sales")
+}
+
+model SaleItem {
+  id        String  @id @default(cuid())
+  saleId    String
+  productId String
+  quantity  Int
+  price     Float   // Precio al momento de la venta
+  
+  sale      Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id])
+  
+  @@map("sale_items")
+}
+
+model ReminderLog {
+  id             String   @id @default(cuid())
+  appointmentId  String
+  type           String   // confirmation, reminder_24h, reminder_2h
+  sentAt         DateTime @default(now())
+  status         String   // sent, failed
+  
+  @@map("reminder_logs")
+}
